@@ -139,6 +139,7 @@ fn default_jobs() -> usize {
 #[allow(unsafe_code, reason = "libc::signal has no safe wrapper in std")]
 pub fn restore_sigpipe() {
     // SAFETY: called once at startup, before any thread exists.
+    #[cfg(unix)]
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
     }

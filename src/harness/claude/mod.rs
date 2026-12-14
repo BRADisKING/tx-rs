@@ -157,7 +157,7 @@ pub fn first_cwd(path: &str) -> Option<String> {
             return None;
         }
         if let Some(m) = CWD.captures(&buf) {
-            return decode(m.get(1)?.as_bytes());
+            return decode(m.get(1)?.as_bytes()).map(|s| crate::paths::win_norm(&s));
         }
         // Keep a tail long enough to hold a key split across chunks.
         if buf.len() > CHUNK {

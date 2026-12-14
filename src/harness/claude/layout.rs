@@ -10,6 +10,7 @@
 //!   that builds them has no `u` flag: a character outside the BMP becomes
 //!   `--`.
 
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
@@ -59,7 +60,11 @@ pub fn global_config_file(env: &impl Env) -> String {
     let Ok(st) = std::fs::metadata(&legacy) else {
         return current;
     };
-    let writable_unused = st.mode() & 0o222 != 0 && !Path::new(&current).exists();
+    #[cfg(unix)]
+    let writable = st.mode() & 0o222 != 0;
+    #[cfg(not(unix))]
+    let writable = !st.permissions().readonly();
+    let writable_unused = writable && !Path::new(&current).exists();
     if st.is_file() && (st.len() > 0 || writable_unused) {
         legacy
     } else {

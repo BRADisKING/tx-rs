@@ -69,6 +69,15 @@ impl<S: BuildHasher> Env for HashMap<String, String, S> {
     }
 }
 
+#[cfg(not(unix))]
+fn passwd_home(user: Option<&str>) -> Option<String> {
+    if user.is_some() {
+        return None;
+    }
+    std::env::var("USERPROFILE").ok().map(|h| win_norm(&h))
+}
+
+#[cfg(unix)]
 fn passwd_home(user: Option<&str>) -> Option<String> {
     use nix::unistd::{Uid, User};
     let entry = match user {
@@ -81,7 +90,28 @@ fn passwd_home(user: Option<&str>) -> Option<String> {
 fn path_string(p: PathBuf) -> io::Result<String> {
     p.into_os_string()
         .into_string()
+        .map(|s| win_norm(&s))
         .map_err(|_| io::Error::from(io::ErrorKind::InvalidData))
+}
+
+/// Windows (local patch): `C:\a\b` -> `/a/b`, a rooted path on the current
+/// drive, so the Unix path model holds. A no-op elsewhere.
+pub(crate) fn win_norm(s: &str) -> String {
+    if !cfg!(windows) {
+        return s.to_owned();
+    }
+    let t = s.strip_prefix(r"\\?\").unwrap_or(s).replace('\\', "/");
+    let b = t.as_bytes();
+    if b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic() {
+        let rest = &t[2..];
+        if rest.is_empty() {
+            "/".to_owned()
+        } else {
+            rest.to_owned()
+        }
+    } else {
+        t
+    }
 }
 
 pub(crate) fn nfc(s: &str) -> String {
@@ -322,6 +352,7 @@ pub fn arg_glob(glob: &str, env: &impl Env) -> Result<String> {
 /// The user's home directory: `$HOME`, else the password database's.
 pub(crate) fn home(env: &impl Env) -> String {
     env.var("HOME")
+        .map(|h| win_norm(&h))
         .or_else(|| env.passwd_home(None))
         .unwrap_or_else(|| expand_user("~", &ProcessEnv))
 }
@@ -455,6 +486,18 @@ pub(crate) mod tests {
         let mut e = FakeEnv::new(&[], "/");
         e.passwd = false;
         assert_eq!(home(&e), expand_user("~", &ProcessEnv));
+    }
+
+    #[test]
+    fn win_norm_roots_drive_paths_on_windows() {
+        if cfg!(windows) {
+            assert_eq!(win_norm(r"C:\Users\a\b"), "/Users/a/b");
+            assert_eq!(win_norm(r"\\?\C:\x"), "/x");
+            assert_eq!(win_norm("C:"), "/");
+        } else {
+            assert_eq!(win_norm(r"C:\Users"), r"C:\Users");
+        }
+        assert_eq!(win_norm("/srv/app"), "/srv/app");
     }
 
     #[rstest]
